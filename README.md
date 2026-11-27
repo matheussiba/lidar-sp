@@ -1,4 +1,14 @@
-# LiDAR-SP
+<p align="center">
+  <img src="lidar-sp-logo.png" alt="LiDAR-SP" width="200">
+</p>
+
+<h1 align="center">LiDAR-SP</h1>
+
+<p align="center">
+  <img src="esalq-logo.png" alt="ESALQ/USP" height="96">
+  &emsp;&emsp;
+  <img src="igc-logo.png" alt="IGC-SP" height="84">
+</p>
 
 Repositório técnico compartilhado entre a **ESALQ/USP** e o **IGC-SP** para o processamento de dados LiDAR aplicados ao monitoramento florestal no Estado de São Paulo.
 
