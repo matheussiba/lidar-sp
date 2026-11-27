@@ -1,0 +1,11 @@
+services:
+  lidar:
+    build: ./docker
+    image: lidar-sp:dev
+    working_dir: /work
+    volumes:
+      - ./scripts:/work/scripts
+      - ./data:/work/data
+      - ./out:/work/out
+    stdin_open: true
+    tty: true

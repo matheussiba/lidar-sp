@@ -1,0 +1,6 @@
+data/
+out/
+lidar-sp.tar
+__pycache__/
+*.pyc
+.venv/
