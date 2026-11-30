@@ -2,6 +2,9 @@ services:
   lidar:
     build: ./docker
     image: lidar-sp:dev
+    hostname: ${LASTOOLS_LICENSE_HOLDER:-lidar-sp}
+    env_file:
+      - .env
     working_dir: /work
     volumes:
       - ./scripts:/work/scripts

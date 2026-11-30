@@ -1,6 +1,11 @@
-data/
+data/*
+!data/articulacao_igc_sp/
+!data/articulacao_igc_sp/**
 out/
 lidar-sp.tar
+LAStools.zip
+lastools/
+.env
 __pycache__/
 *.pyc
 .venv/

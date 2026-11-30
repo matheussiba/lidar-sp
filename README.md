@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="lidar-sp-logo.png" alt="LiDAR-SP" width="200">
+  <img src="img/lidar-sp-logo.png" alt="LiDAR-SP" width="200">
 </p>
 
 <h1 align="center">LiDAR-SP</h1>
 
 <p align="center">
-  <img src="esalq-logo.png" alt="ESALQ/USP" height="96">
+  <img src="img/esalq-logo.png" alt="ESALQ/USP" height="96">
   &emsp;&emsp;
-  <img src="igc-logo.png" alt="IGC-SP" height="84">
+  <img src="img/igc-logo.png" alt="IGC-SP" height="84">
 </p>
 
 Repositório técnico compartilhado entre a **ESALQ/USP** e o **IGC-SP** para o processamento de dados LiDAR aplicados ao monitoramento florestal no Estado de São Paulo.
@@ -33,7 +33,51 @@ Cada *tile* concluído é promovido para `out/processed/<utm>/<tile>/` (com `<ut
 
 ```text
 .
+├── img/         # logos do README
 ├── docker/      # Dockerfile, compose e dependências do ambiente
 ├── scripts/     # batch_geotrees_als_lastools.R e ALS_processing_helperfunctions_v.1.0.4.R
-├── data/        # Nuvens de pontos (.laz/.las) e articulação IGC (ignorado no git)
+├── data/        # .laz/.las locais (ignorado) e articulacao IGC
 └── out/         # Produtos processados, registro GPKG, histórico e relatórios (ignorado no git)
+```
+
+## Docker
+
+Na pasta do repositório:
+
+```powershell
+docker compose build
+```
+
+A primeira vez baixa o Debian, instala os pacotes e o LAStools. Nas seguintes, o Docker reaproveita o que não mudou. A imagem gerada é `lidar-sp:dev`.
+
+```powershell
+docker compose run --rm lidar
+```
+
+O prompt é o Linux do container, com `lascopy64`, `gdalinfo` e `python3`. `exit` volta ao Windows. `--rm` apaga o container ao sair. A imagem continua no disco.
+
+```powershell
+docker compose run --rm lidar lascopy64 -license
+```
+
+A licença é lida do `.env` (`LASTOOLS_LICENSE_DATE`, `LASTOOLS_LICENSE_HOLDER`, `LASTOOLS_LICENSE_CODE`). Esse arquivo não entra no git.
+
+Para processar, com o Docker Desktop aberto, na pasta do repositório:
+
+```powershell
+docker compose run --rm lidar Rscript /work/scripts/batch_geotrees_als_lastools.R
+```
+
+O script lê o `.env`. Nuvem em `/work/data` (no Windows, a pasta `data/` do repositório). Saída em `/work/out`. LAStools em `/opt/LAStools/bin`. A articulação é `data/articulacao_igc_sp/articulacao-igc-merged-spatialindex-sirgas2000.gpkg`.
+
+* **LAZ_DIR** pasta das nuvens. **OUT_DIR** pasta dos produtos. **PATH_LASTOOLS** pasta `bin` do LAStools.
+* **BLOCO** vazio processa a pasta inteira. Um código, por exemplo `EF_19`, filtra a articulação. Vários separados por vírgula.
+* **ARTICULACAO** caminho do GeoPackage. Vazio usa o arquivo do repositório.
+* **N_CORES** núcleos. **LIMIT** vazio ou `0` processa todos os tiles novos; `1` processa só um.
+* **MAX_HOURS** vazio não tem limite. Um número para entre um tile e outro depois dessas horas.
+* **DEBUG** `false` mostra só o andamento. `true` liga o detalhe do pipeline, tile a tile.
+* **OUT_SP** `true` faz São Paulo primeiro e depois o que está fora. `false` faz só o que está dentro de São Paulo.
+* **SKIP_HOLES** `20` pula o tile se o buraco interior passa de 20 ha. Vazio desliga essa checagem.
+* **DELETE_LAZ_ON_OK** `true` apaga o `.laz` em `LAZ_DIR` quando o tile fecha bem. `false` mantém o arquivo.
+* **ALS_API_URL** e **ALS_REPORT_EVERY** vão com o **ALS_MACHINE_TOKEN**. Token vazio deixa a API desligada. `ALS_REPORT_EVERY=5` envia o relatório a cada 5 tiles.
+
