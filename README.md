@@ -40,15 +40,22 @@ Cada *tile* concluído é promovido para `out/processed/<utm>/<tile>/` (com `<ut
 └── out/         # Produtos processados, registro GPKG, histórico e relatórios (ignorado no git)
 ```
 
+
 ## Docker
 
-Gerar a imagem Docker (`lidar-sp:dev`)
+Gerar a imagem Docker (`lidar-sp:dev`):
 
 ```powershell
 docker compose build
 ```
+A imagem `lidar-sp:dev` fica no disco. Dentro dela:
 
-Criar e executar um container temporário
+* **Debian 13**, com bash
+* **LAStools** em `/opt/LAStools/bin` 
+* **R**, com `terra`, `sf`, `lidR`, `lasR`, `data.table`, `igraph`, `Hmisc`, `raster`, `sp`, `DBI`, `RSQLite`, `jsonlite` e `curl`
+* **GDAL** (`gdalinfo`) e **Python 3**
+
+Criar e executar um container temporário:
 
 ```powershell
 docker compose run --rm lidar
