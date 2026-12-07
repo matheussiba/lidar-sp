@@ -108,9 +108,9 @@ remove.vlr = T    # probably not necessary in most cases, but should be generall
 remove.evlr = T   # probably not necessary in most cases, but should be generally activated. The option leads to the removal of all evlrs AFTER the CRS of the first raster product is set. The CRS will be transmitted to all other raster products, so outputs will not be affected. By deactivating evlrs afterwards we prevent problems with further terra or lastools processing due to odd projection information, which sometimes causes an excess of warnings/errors (and shutdown of parallel processing) or blast2dem to fail
 use.blast2dem = F # should be activated by default as it improves (or makes possible) TIN construction in very dense point clouds, but: not tested on Linux so far
 type_architecture = "64" # only needed if 32bit Windows should be forced; 32 can be a bit more permissive, particularly for blast2dem
-#by_file = F
+by_file = T
 retile = "include.adjacents"
-path_output_laznorm = "CREATE_PATH_RELATIVE"
+#path_output_laznorm = "CREATE_PATH_RELATIVE"
 
 process.dataset(
   name_job = name_job
@@ -129,7 +129,8 @@ process.dataset(
   , type_architecture = type_architecture 
   , use.blast2dem = use.blast2dem
   , retile = retile
-  , path_output_laznorm = "CREATE_PATH_RELATIVE"
+  , by_file = by_file
+  #, path_output_laznorm = "CREATE_PATH_RELATIVE"
 )
 
 # 
