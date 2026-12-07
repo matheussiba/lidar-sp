@@ -95,7 +95,8 @@ default_opt <- function() {
     # TRUE = SP + fora (sp_inside=TRUE primeiro, depois FALSE); FALSE = so SP
     out_sp = TRUE,
     # Ha: pula tile se buraco interior (superfast) >= este valor. NA = desliga.
-    skip_holes = 20
+    # Vazio no .env tambem desliga. So checa quando SKIP_HOLES tem um numero.
+    skip_holes = NA_real_
   )
 }
 
@@ -291,9 +292,11 @@ parse_cli <- function(argv) {
     opt$out_sp <- parse_bool_loose(env_out_sp, default = FALSE)
   }
   if (!any(argv %in% c("--skip-holes", "--no-skip-holes"))) {
-    env_holes <- Sys.getenv("SKIP_HOLES", "")
-    if (nzchar(trimws(env_holes))) {
-      key <- tolower(trimws(env_holes))
+    env_holes <- trimws(Sys.getenv("SKIP_HOLES", ""))
+    if (!nzchar(env_holes)) {
+      opt$skip_holes <- NA_real_
+    } else {
+      key <- tolower(env_holes)
       if (key %in% c("na", "none", "off", "no", "nao", "n")) {
         opt$skip_holes <- NA_real_
       } else {
@@ -415,7 +418,7 @@ help_text <- function() {
     "  --out-sp / --no-out-sp Padrao --out-sp: SP + fora; fila faz sp_inside=TRUE",
     "                        primeiro e so depois sp_inside=FALSE. --no-out-sp = so SP.",
     "  --skip-holes HA       Por tile, na hora de processar: pula se buraco interior",
-    "                        >= HA hectares (padrao 20). Superfast (grade 250 m,",
+    "                        >= HA hectares. Vazio no .env desliga. Superfast (grade 250 m,",
     "                        1/20 pts), como batch_check_laz_holes.py --superfast.",
     "  --no-skip-holes       Desliga a checagem (equiv. SKIP_HOLES vazio no .env).",
     "  --no-delete-laz-on-ok",
