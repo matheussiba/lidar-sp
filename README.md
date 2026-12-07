@@ -85,6 +85,7 @@ A licença é lida do `.env` (`LASTOOLS_LICENSE_DATE`, `LASTOOLS_LICENSE_HOLDER`
 * **DEBUG** `false` mostra só o andamento. `true` liga o detalhe do pipeline, tile a tile.
 * **OUT_SP** `true` faz São Paulo primeiro e depois o que está fora. `false` faz só o que está dentro de São Paulo (não pega buffer).
 * **SKIP_HOLES** `20` pula o tile se o buraco interior passa de 20 ha. Vazio desliga essa checagem.
+* **OVERWRITE** `false` não processa de novo um tile que já está em `out/processed/`. `true` refaz esse tile.
 * **DELETE_LAZ_ON_OK** `true` apaga o `.laz` em `LAZ_DIR` quando o tile fecha bem. `false` mantém o arquivo.
 * **ALS_API_URL**; **ALS_REPORT_EVERY**; **ALS_MACHINE_TOKEN**. Variáveis da API. Token vazio deixa a API desligada. 
 

@@ -326,6 +326,10 @@ parse_cli <- function(argv) {
     v <- trimws(Sys.getenv("DELETE_LAZ_ON_OK", ""))
     if (nzchar(v)) opt$delete_laz_on_ok <- parse_bool_loose(v, default = TRUE)
   }
+  if (!any(argv %in% "--force")) {
+    v <- trimws(Sys.getenv("OVERWRITE", ""))
+    if (nzchar(v)) opt$force <- parse_bool_loose(v, default = FALSE)
+  }
   if (!is.null(opt$skip_holes) && length(opt$skip_holes) && !is.na(opt$skip_holes)) {
     if (!is.finite(opt$skip_holes) || opt$skip_holes <= 0) {
       opt$skip_holes <- NA_real_
@@ -387,7 +391,7 @@ help_text <- function() {
     "  --size-tile M         Padrao 250 (pipeline LAStools).",
     "  --size-buffer M       Padrao 50.",
     "  --limit N             Processa so N tiles novos nesta rodada (0 = todos).",
-    "  --force               Refaz mesmo quem ja tem produto pronto.",
+    "  --force               Refaz tile que ja esta em processed/. Igual a OVERWRITE=true.",
     "  --dry-run             So mostra o plano. Nao processa e nao mexe no registro.",
     "  --list-blocos         Conta BLOCO dos arquivos da pasta e sai.",
     "  --report-only         Regera CSV, GPKG e .md a partir do que ja esta no disco.",
@@ -3395,6 +3399,11 @@ main <- function() {
   nas <- nas_init(opt)
   on.exit(nas_shutdown(nas, paths, wait = FALSE), add = TRUE)
   say("Apagar LAZ apos tile ok (status 1): ", isTRUE(opt$delete_laz_on_ok))
+  say(
+    "OVERWRITE: ",
+    if (isTRUE(opt$force)) "true (refaz tile que ja esta em processed/)"
+    else "false (pula tile que ja esta em processed/)"
+  )
   if (isTRUE(nas$enabled)) {
     nas_catchup(nas, paths, registry, idx)
   }
@@ -3702,22 +3711,24 @@ main <- function() {
     }
     progress_bar(i - 1L, n_fila, paste0("iniciando ", meta$tile_id))
     progress_done()
+    t_inicio <- Sys.time()
+    iniciado <- format(t_inicio, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+    inicio_txt <- format(t_inicio, "%Y-%m-%d %H:%M:%S")
     say(sprintf(
-      "[%d/%d] PROCESSANDO %s | bloco %s | EPSG %s -> %s",
-      i, n_fila, meta$tile_id,
+      "[%d/%d] PROCESSANDO %s | inicio %s | bloco %s | EPSG %s -> %s",
+      i, n_fila, meta$tile_id, inicio_txt,
       if (nzchar(meta$bloco)) meta$bloco else "-",
       as.character(meta$epsg_artic), as.character(meta$epsg_proc)
     ))
     log_line(
       paths$runlog,
       sprintf(
-        "[%d/%d] PROCESSANDO %s | bloco %s | EPSG %s -> %s",
-        i, n_fila, meta$tile_id,
+        "[%d/%d] PROCESSANDO %s | inicio %s | bloco %s | EPSG %s -> %s",
+        i, n_fila, meta$tile_id, inicio_txt,
         if (nzchar(meta$bloco)) meta$bloco else "-",
         as.character(meta$epsg_artic), as.character(meta$epsg_proc)
       )
     )
-    iniciado <- utc_now()
     result <- tryCatch(
       run_one(meta$laz_path, opt, paths, inbox, metadata, epsg_proc = meta$epsg_proc),
       error = function(e) list(ok = FALSE, erro = clip_err(conditionMessage(e), 1200), minutos = NA_real_, pasta_saida = "")
