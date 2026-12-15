@@ -1330,6 +1330,8 @@ add.adjacent = function(outlines_cluster, path_origin, path_moveto, type_file, b
   tmpfile_files_extent = list.files(tempdir(), pattern = "tmpfile_files_extent", full.names = T)
   if(length(tmpfile_files_extent) == 1){
     load(tmpfile_files_extent)
+    # O inbox e renovado a cada tile; remova do cache arquivos que ja sairam dele.
+    files_extent = files_extent[file.exists(file)]
   } else {
     files_extent = data.table(file = character(), xmin = numeric(), xmax = numeric(), ymin = numeric(), ymax = numeric())
     tmpfile_files_extent = tempfile(pattern = "tmpfile_files_extent_", fileext = ".RData")
@@ -1384,6 +1386,13 @@ add.adjacent = function(outlines_cluster, path_origin, path_moveto, type_file, b
 # remove adjacent files again, as long as they don't overlap
 remove.adjacent = function(path_tiles, outlines_cluster, type_file, size_tile){
   files_tiles = list.files(path_tiles, pattern = type_file, full.names = T)
+  if(length(files_tiles) == 0){
+    stop(
+      "lastile nao gerou nenhum subtile .", type_file, " em ", path_tiles,
+      " (0 arquivo; verifique se o LAZ de entrada nao e COPC bruto ou corrompido).",
+      call. = FALSE
+    )
+  }
   outlines_cluster = aggregate(outlines_cluster)
   outlines_cluster = buffer_withsf(outlines_cluster,-1)
 

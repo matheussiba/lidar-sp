@@ -3,6 +3,9 @@ services:
     build: ./docker
     image: lidar-sp:dev
     hostname: ${LASTOOLS_LICENSE_HOLDER:-lidar-sp}
+    environment:
+      - LANG=C.UTF-8
+      - LC_ALL=C.UTF-8
     env_file:
       - .env
     working_dir: /work

@@ -522,11 +522,25 @@ atomic_write <- function(path, write_fn) {
   }
 }
 
+strip_lidar_ext <- function(x) {
+  sub("\\.(copc\\.)?(laz|las)$", "", as.character(x), ignore.case = TRUE)
+}
+
 write_utf8 <- function(path, lines) {
+  txt <- as.character(lines)
+  unk <- Encoding(txt) == "unknown" & !is.na(txt)
+  if (any(unk)) {
+    u <- txt[unk]
+    Encoding(u) <- "UTF-8"
+    ok_u <- validUTF8(u)
+    if (any(!ok_u)) u[!ok_u] <- enc2utf8(txt[unk][!ok_u])
+    txt[unk] <- u
+  }
+  txt <- enc2utf8(txt)
   atomic_write(path, function(tmp) {
-    con <- file(tmp, open = "wt", encoding = "UTF-8")
+    con <- file(tmp, open = "wb")
     on.exit(close(con), add = TRUE)
-    writeLines(lines, con)
+    writeLines(txt, con, sep = "\n", useBytes = TRUE)
   })
 }
 
@@ -1209,17 +1223,14 @@ dedupe_lidar <- function(files) {
     tile_id = character(), tamanho_mb = numeric()
   )
   if (!length(files)) return(list(dt = vazio, n_dup = 0L))
-  # COPC is not readable by the open-source lasR/LASlib path used here.
-  n_antes <- length(files)
-  files <- files[!grepl("\\.copc\\.laz$", files, ignore.case = TRUE)]
-  n_copc <- n_antes - length(files)
+  n_copc <- sum(grepl("\\.copc\\.(laz|las)$", files, ignore.case = TRUE))
   if (n_copc > 0L) {
-    say("Ignorando ", n_copc, " arquivo(s) .copc.laz (lasR nao abre COPC).")
+    say("Inventario inclui ", n_copc, " arquivo(s) .copc.laz/.copc.las (suportado via LAStools/lidR).")
   }
-  if (!length(files)) return(list(dt = vazio, n_dup = 0L))
   files_dt <- data.table::data.table(laz_path = files)
   files_dt[, laz_nome := basename(laz_path)]
-  files_dt[, tile_id := toupper(tools::file_path_sans_ext(laz_nome))]
+  files_dt[, tile_id := toupper(strip_lidar_ext(laz_nome))]
+  files_dt[, is_copc := grepl("\\.copc\\.(laz|las)$", laz_nome, ignore.case = TRUE)]
   n <- nrow(files_dt)
   sizes <- numeric(n)
   say_debug("Lendo o tamanho de cada arquivo para descartar duplicata menor. Isso so ocorre na primeira vez.")
@@ -1231,11 +1242,11 @@ dedupe_lidar <- function(files) {
     say_debug("  tamanhos ", j, "/", n, " | ", files_dt$laz_nome[[j]])
   }
   files_dt[, tamanho_bytes := sizes]
-  data.table::setorder(files_dt, tile_id, -tamanho_bytes)
+  data.table::setorder(files_dt, tile_id, is_copc, -tamanho_bytes)
   n_dup <- as.integer(nrow(files_dt) - data.table::uniqueN(files_dt$tile_id))
   files_dt <- files_dt[!duplicated(tile_id)]
   files_dt[, tamanho_mb := round(tamanho_bytes / 1024^2, 2)]
-  files_dt[, tamanho_bytes := NULL]
+  files_dt[, c("tamanho_bytes", "is_copc") := NULL]
   say("Inventario unico: ", nrow(files_dt), " | duplicados deixados de lado: ", n_dup, ".")
   list(dt = files_dt, n_dup = n_dup)
 }
@@ -1275,10 +1286,15 @@ load_laz_index <- function(path, meta_path, laz_dir, n_brutos_agora = NA_integer
   }
   # Indice antigo pode nao ter n_brutos (coluna ausente -> NULL -> if(NA/length0) quebrava).
   n_meta <- if ("n_brutos" %in% names(meta)) safe_int1(meta$n_brutos) else NA_integer_
-  if (is.na(n_meta) && "n_arquivos" %in% names(meta)) {
-    n_uni <- safe_int1(meta$n_arquivos)
-    n_dup_m <- safe_int1(meta$n_dup, 0L)
-    if (!is.na(n_uni)) n_meta <- as.integer(n_uni + n_dup_m)
+  n_uni_m <- if ("n_arquivos" %in% names(meta)) safe_int1(meta$n_arquivos) else NA_integer_
+  n_dup_m <- safe_int1(meta$n_dup, 0L)
+  if (is.na(n_meta) && !is.na(n_uni_m)) {
+    n_meta <- as.integer(n_uni_m + n_dup_m)
+  }
+  # Se um indice antigo descartou .copc.laz (n_arquivos + n_dup < n_brutos), refaz o indice.
+  if (!is.na(n_meta) && !is.na(n_uni_m) && as.integer(n_uni_m + n_dup_m) != n_meta) {
+    say("Indice anterior havia ignorado arquivos (ex.: .copc.laz). Vou ler ", laz_dir, " de novo.")
+    return(NULL)
   }
   n_agora <- safe_int1(n_brutos_agora)
   if (!is.na(n_agora) && !is.na(n_meta) && n_agora != n_meta) {
@@ -1296,13 +1312,8 @@ load_laz_index <- function(path, meta_path, laz_dir, n_brutos_agora = NA_integer
   if (is.null(dt) || !all(precisa %in% names(dt))) return(NULL)
   dt <- dt[, ..precisa]
   dt[, tamanho_mb := suppressWarnings(as.numeric(tamanho_mb))]
-  dt[, tile_id := toupper(trimws(tile_id))]
+  dt[, tile_id := toupper(sub("\\.copc$", "", strip_lidar_ext(trimws(tile_id)), ignore.case = TRUE))]
   dt <- dt[!is.na(tile_id) & !is.na(laz_path) & nzchar(tile_id) & nzchar(laz_path)]
-  n_copc <- sum(grepl("\\.copc\\.laz$", dt$laz_path, ignore.case = TRUE), na.rm = TRUE)
-  if (isTRUE(n_copc > 0L)) {
-    say("Indice tinha ", n_copc, " .copc.laz; removidos da fila (lasR nao abre COPC).")
-    dt <- dt[!grepl("\\.copc\\.laz$", laz_path, ignore.case = TRUE)]
-  }
   n_dup <- safe_int1(meta$n_dup, 0L)
   say(
     "Indice de LAZ reutilizado: ", nrow(dt), " tile(s) unicos (pasta ainda com ",
@@ -1732,7 +1743,7 @@ build_report <- function(opt, paths, registry, historico, plan, rodada, blocos, 
   )
 
   linhas <- c(
-    "# Relatorio ï¿½ GeoTrees ALS por tile",
+    "# Relatorio - GeoTrees ALS por tile",
     "",
     sprintf("**Status:** %s  ", titulo_modo),
     sprintf("**Atualizado (UTC):** %s  ", utc_now()),
@@ -1933,12 +1944,45 @@ inbox_for <- function(laz_dir, out_dir, inbox_padrao) {
   inbox_padrao
 }
 
-link_into_inbox <- function(src, inbox, type_file) {
+find_las2las_bin <- function(path_lastools = "") {
+  is_win <- identical(.Platform$OS.type, "windows")
+  cands <- if (is_win) c("las2las64.exe", "las2las.exe") else c("las2las64", "las2las")
+  if (nzchar(path_lastools)) {
+    for (nm in cands) {
+      p <- file.path(path_lastools, nm)
+      if (file.exists(p)) return(p)
+    }
+  }
+  for (nm in cands) {
+    p <- Sys.which(nm)
+    if (nzchar(p)) return(unname(p))
+  }
+  ""
+}
+
+link_into_inbox <- function(src, inbox, type_file, path_lastools = "") {
   dir.create(inbox, recursive = TRUE, showWarnings = FALSE)
   old <- list.files(inbox, full.names = TRUE, all.files = TRUE, no.. = TRUE)
   if (length(old)) unlink(old, recursive = TRUE, force = TRUE)
-  stem <- tools::file_path_sans_ext(basename(src))
+  stem <- strip_lidar_ext(basename(src))
   dest <- file.path(inbox, paste0(stem, ".", type_file))
+  is_copc <- grepl("\\.copc\\.(laz|las)$", basename(src), ignore.case = TRUE)
+  if (is_copc) {
+    las2las <- find_las2las_bin(path_lastools)
+    if (!nzchar(las2las)) {
+      stop("Arquivo COPC requer las2las64 para conversao no inbox, mas binario nao foi encontrado.", call. = FALSE)
+    }
+    say("  Convertendo COPC para LAZ padrao no inbox (lasindex/lastile nao aceitam COPC)...")
+    args <- c("-i", src, "-o", dest)
+    rc <- suppressWarnings(system2(las2las, args = args, stdout = TRUE, stderr = TRUE))
+    st <- attr(rc, "status")
+    if ((!is.null(st) && !identical(as.integer(st), 0L)) || !file.exists(dest) || isTRUE(file.info(dest)$size <= 0)) {
+      msg <- paste(utils::tail(as.character(rc), 8L), collapse = " | ")
+      stop("Falha ao converter COPC com las2las64: ", msg, call. = FALSE)
+    }
+    say_debug("COPC convertido no inbox: ", dest)
+    return(dest)
+  }
   ok <- suppressWarnings(file.link(src, dest))
   if (isTRUE(ok) && file.exists(dest)) {
     say_debug("Atalho do LAZ: ", dest)
@@ -2421,7 +2465,7 @@ resolve_laz_path <- function(tile_id, laz_dir, hint = "") {
   if (!nzchar(laz_dir) || !dir.exists(laz_dir)) return("")
   tid <- toupper(trimws(as.character(tile_id %||% "")))
   if (!nzchar(tid)) return("")
-  for (ext in c(".laz", ".las")) {
+  for (ext in c(".laz", ".las", ".copc.laz", ".copc.las")) {
     p <- file.path(laz_dir, paste0(tid, ext))
     if (file.exists(p)) {
       return(suppressWarnings(normalizePath(p, winslash = "/", mustWork = FALSE)))
@@ -2431,7 +2475,7 @@ resolve_laz_path <- function(tile_id, laz_dir, hint = "") {
   esc <- gsub("([.|()\\^{}+$*?]|\\[|\\])", "\\\\\\1", tid)
   hits <- list.files(
     laz_dir,
-    pattern = paste0("^", esc, "\\.(laz|las)$"),
+    pattern = paste0("^", esc, "\\.(copc\\.)?(laz|las)$"),
     recursive = TRUE,
     full.names = TRUE,
     ignore.case = TRUE
@@ -2458,17 +2502,23 @@ maybe_delete_laz <- function(laz_path, laz_dir, enabled) {
     ok <- !file.exists(lp)
   }
   # Sidecar index LAStools, se existir
-  lax <- sub("\\.(laz|las)$", ".lax", lp, ignore.case = TRUE)
-  if (nzchar(lax) && file.exists(lax)) try(unlink(lax, force = TRUE), silent = TRUE)
+  for (lax in unique(c(
+    sub("\\.(laz|las)$", ".lax", lp, ignore.case = TRUE),
+    sub("\\.(copc\\.)?(laz|las)$", ".lax", lp, ignore.case = TRUE)
+  ))) {
+    if (nzchar(lax) && !identical(lax, lp) && file.exists(lax)) {
+      try(unlink(lax, force = TRUE), silent = TRUE)
+    }
+  }
   if (ok) say("LAZ removido (tile ok / status 1): ", basename(lp))
   else say("AVISO: falha ao apagar LAZ: ", lp)
   invisible(ok)
 }
 
-# Apaga .laz de tiles com lidar_proc/status=1 na API (ainda presentes em LAZ_DIR).
-# Roda antes do processamento. Atualiza plan: processar -> pular.
+# Filtra da fila tiles com lidar_proc/status=1 na API antes do loop (e de SKIP_HOLES).
+# Quando DELETE_LAZ_ON_OK=true, tambem apaga os .laz correspondentes em LAZ_DIR.
 laz_catchup_api <- function(opt, cfg, plan, say_fn = say) {
-  if (!isTRUE(opt$delete_laz_on_ok)) return(plan)
+  if (isTRUE(opt$force)) return(plan)
   if (!isTRUE(cfg$enabled)) return(plan)
   if (!dir.exists(opt$laz_dir)) return(plan)
   ids <- tryCatch(
@@ -2482,40 +2532,47 @@ laz_catchup_api <- function(opt, cfg, plan, say_fn = say) {
     say_fn("LAZ API catch-up: nenhum tile com lidar_proc=1 (status 1) na API.")
     return(plan)
   }
-  say_fn(
-    "LAZ API catch-up: ", length(ids),
-    " tile(s) com lidar_proc=1 na API; procurando .laz em LAZ_DIR..."
-  )
-  hint_map <- new.env(parent = emptyenv())
-  if (!is.null(plan) && nrow(plan) && all(c("tile_id", "laz_path") %in% names(plan))) {
-    for (i in seq_len(nrow(plan))) {
-      tid <- toupper(trimws(as.character(plan$tile_id[[i]])))
-      lp <- as.character(plan$laz_path[[i]] %||% "")
-      if (nzchar(tid) && nzchar(lp) && !exists(tid, envir = hint_map, inherits = FALSE)) {
-        assign(tid, lp, envir = hint_map)
+  if (isTRUE(opt$delete_laz_on_ok)) {
+    say_fn(
+      "LAZ API catch-up: ", length(ids),
+      " tile(s) com lidar_proc=1 na API; procurando .laz em LAZ_DIR..."
+    )
+    hint_map <- new.env(parent = emptyenv())
+    if (!is.null(plan) && nrow(plan) && all(c("tile_id", "laz_path") %in% names(plan))) {
+      for (i in seq_len(nrow(plan))) {
+        tid <- toupper(trimws(as.character(plan$tile_id[[i]])))
+        lp <- as.character(plan$laz_path[[i]] %||% "")
+        if (nzchar(tid) && nzchar(lp) && !exists(tid, envir = hint_map, inherits = FALSE)) {
+          assign(tid, lp, envir = hint_map)
+        }
       }
     }
-  }
-  n_del <- 0L
-  n_miss <- 0L
-  for (tid in ids) {
-    hint <- if (exists(tid, envir = hint_map, inherits = FALSE)) {
-      get(tid, envir = hint_map, inherits = FALSE)
-    } else {
-      ""
+    n_del <- 0L
+    n_miss <- 0L
+    for (tid in ids) {
+      hint <- if (exists(tid, envir = hint_map, inherits = FALSE)) {
+        get(tid, envir = hint_map, inherits = FALSE)
+      } else {
+        ""
+      }
+      lp <- resolve_laz_path(tid, opt$laz_dir, hint)
+      if (!nzchar(lp) || !file.exists(lp)) {
+        n_miss <- n_miss + 1L
+        next
+      }
+      if (maybe_delete_laz(lp, opt$laz_dir, TRUE)) n_del <- n_del + 1L
     }
-    lp <- resolve_laz_path(tid, opt$laz_dir, hint)
-    if (!nzchar(lp) || !file.exists(lp)) {
-      n_miss <- n_miss + 1L
-      next
-    }
-    if (maybe_delete_laz(lp, opt$laz_dir, TRUE)) n_del <- n_del + 1L
+    say_fn(
+      "LAZ API catch-up: ", n_del, " arquivo(s) removido(s)",
+      if (n_miss > 0L) paste0("; ", n_miss, " sem .laz restante em LAZ_DIR") else "",
+      "."
+    )
+  } else {
+    say_fn(
+      "API pre-filtro: ", length(ids),
+      " tile(s) com lidar_proc=1 na API (DELETE_LAZ_ON_OK=false, mantendo .laz)."
+    )
   }
-  say_fn(
-    "LAZ API catch-up: ", n_del, " arquivo(s) removido(s)",
-    if (n_miss > 0L) paste0("; ", n_miss, " sem .laz restante em LAZ_DIR") else "",
-    "."
-  )
   if (!is.null(plan) && nrow(plan) && "tile_id" %in% names(plan) && "acao" %in% names(plan)) {
     n_mark <- sum(plan$tile_id %in% ids & plan$acao == "processar")
     if (n_mark > 0L) {
@@ -2523,7 +2580,7 @@ laz_catchup_api <- function(opt, cfg, plan, say_fn = say) {
         tile_id %in% ids & acao == "processar",
         `:=`(acao = "pular", motivo = "API lidar_proc=1 (status 1)")
       ]
-      say_fn("LAZ API catch-up: ", n_mark, " tile(s) tirados da fila (ja ok na API).")
+      say_fn("API pre-filtro: ", n_mark, " tile(s) tirados da fila antes do processamento (ja ok na API).")
     }
   }
   plan
@@ -2532,6 +2589,7 @@ laz_catchup_api <- function(opt, cfg, plan, say_fn = say) {
 # Apaga .laz de tiles ja processados (produtos OK em processed/) que ainda
 # estao em LAZ_DIR ? catch-up de rodadas anteriores com DELETE_LAZ_ON_OK.
 laz_catchup <- function(opt, paths, registry, plan = NULL) {
+  if (isTRUE(opt$force)) return(invisible(0L))
   if (!isTRUE(opt$delete_laz_on_ok)) return(invisible(0L))
   if (!dir.exists(opt$laz_dir)) return(invisible(0L))
 
@@ -2834,7 +2892,7 @@ run_one <- function(src, opt, paths, inbox, metadata, epsg_proc = NA_integer_) {
   ext <- tolower(tools::file_ext(src))
   type_file <- if (ext %in% c("laz", "las")) ext else "laz"
   say("  [1/4] Preparando LAZ no inbox...")
-  dest <- link_into_inbox(src, inbox, type_file)
+  dest <- link_into_inbox(src, inbox, type_file, path_lastools = opt$path_lastools)
   stem <- tools::file_path_sans_ext(basename(dest))
   zone <- utm_zone_folder(epsg_proc)
   staging_root <- paths$staging
@@ -3334,10 +3392,10 @@ main <- function() {
     return(0L)
   }
 
-  # Catch-up LAZ via API (lidar_proc=1) antes de montar a fila final.
+  # Pre-filtro/catch-up LAZ via API (lidar_proc=1) antes de montar a fila final.
   source(file.path(dir_script, "als_registry_api.R"), local = FALSE)
   als_pre <- als_cfg(opt, pipeline = "lastools")
-  if (isTRUE(opt$delete_laz_on_ok) && isTRUE(als_pre$enabled)) {
+  if (isTRUE(als_pre$enabled) && !isTRUE(opt$force)) {
     plan <- laz_catchup_api(opt, als_pre, plan, say_fn = say)
   }
 
